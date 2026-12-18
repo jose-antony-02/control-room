@@ -63,7 +63,14 @@ function Get-RoomWindows {
 }
 function Open-Room {
   try {
-    if ((Get-RoomWindows).Count -gt 0) { Write-Log 'open clicked: window is already open'; return }
+    $old = Get-RoomWindows
+    if ($old.Count -gt 0) {
+      if ($script:server -and -not $script:server.HasExited -and (Test-Server)) { Write-Log 'open clicked: window is already open'; return }
+      # A window is open, but nothing is behind it (for example left over from an older run). Replace it.
+      Write-Log 'found an old window with no working server: closing it and opening a fresh one'
+      foreach ($w in $old) { Stop-Process -Id $w.ProcessId -Force -ErrorAction SilentlyContinue }
+      Start-Sleep -Milliseconds 1000
+    }
     Start-Server
     $url = "http://localhost:$($script:port)"
     $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -94,7 +101,7 @@ function Invoke-Tick {
   $serverAlive = $script:server -and -not $script:server.HasExited
   if ((Get-RoomWindows).Count -gt 0) {
     if (-not $serverAlive) { Write-Log 'window is open but the server is gone: restarting it'; Start-Server -ReusePort }
-  } elseif (((Get-Date) - $script:openedAt).TotalSeconds -gt 20) {
+  } elseif (((Get-Date) - $script:openedAt).TotalSeconds -gt 60) {
     Write-Log 'window was closed: stopping the server'
     Stop-Server; $script:openedAt = [datetime]::MinValue
   }
@@ -119,12 +126,20 @@ if ($SelfTest) {
   if ($edgeExe) {
     $edgeProfile = Join-Path $env:TEMP 'cr-selftest-profile'
     Open-Room
-    for ($i = 0; $i -lt 40 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 120 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
     Check 'window' ((Get-RoomWindows).Count -gt 0) 'window is found by its profile'
-    $script:openedAt = (Get-Date).AddSeconds(-60)
-    Stop-Process -Id $script:server.Id -Force; Start-Sleep -Milliseconds 800
-    Invoke-Tick
+    $script:openedAt = (Get-Date).AddSeconds(-90)
+    Stop-Process -Id $script:server.Id -Force
+    # The real tray repeats this check every 4 seconds, so the test repeats it too.
+    for ($i = 0; $i -lt 6; $i++) { Start-Sleep -Seconds 1; Invoke-Tick; if (Test-Server) { break } }
     Check 'self-heal' (Test-Server) 'server restarted while the window was open'
+    # A window left over from an older run: its server is gone and this tray knows nothing about it.
+    Stop-Process -Id $script:server.Id -Force; $script:server = $null; $script:port = 0; $script:openedAt = [datetime]::MinValue
+    Start-Sleep -Milliseconds 800
+    $before = (Get-RoomWindows | Select-Object -First 1).ProcessId
+    Open-Room
+    for ($i = 0; $i -lt 120 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
+    Check 'stale window' ((Test-Server) -and (Get-RoomWindows).Count -gt 0 -and ((Get-RoomWindows | Select-Object -First 1).ProcessId -ne $before)) 'old window replaced, new server answering'
     Close-Room; Start-Sleep -Seconds 2
     Check 'close' ((Get-RoomWindows).Count -eq 0 -and -not (Test-Server)) 'window and server are gone'
     Remove-Item $edgeProfile -Recurse -Force -ErrorAction SilentlyContinue
