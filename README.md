@@ -31,7 +31,7 @@ You don't need Git, Node.js or an account.
 
 **1. Download**
 Open the [Releases page](https://github.com/jose-antony-02/control-room/releases/latest).
-Under **Assets**, click **Control-Room-v0.1.0.zip**.
+Under **Assets**, click **Control-Room-v0.1.1.zip**.
 
 **2. Unzip**
 Right-click the ZIP file. Click **Extract All…**, then **Extract**.
@@ -66,6 +66,22 @@ Download the newest ZIP from the Releases page. Replace the old folder with the 
 4. Optional: delete the folder `%LOCALAPPDATA%\ControlRoom` (a small window profile).
 
 Nothing else was installed, so nothing else is left behind.
+
+## Troubleshooting
+
+**The window says "Reading your PC…" for more than a minute.**
+Close the window. Click the compass icon again.
+
+**It says "lost contact".**
+Close the window. Click the compass icon again. Control Room also tries to fix this by itself.
+
+**I can't see the compass icon.**
+Click the **^** arrow by the clock. Drag the icon out.
+
+**Still stuck?**
+Press **Windows key + R**, type `%LOCALAPPDATA%\ControlRoom`, press Enter.
+Open an [issue](https://github.com/jose-antony-02/control-room/issues) and paste the last lines of `tray.log` and `server.log`.
+They only contain times and errors, no personal information.
 
 ## Is it safe?
 

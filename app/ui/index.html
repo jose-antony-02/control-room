@@ -52,6 +52,8 @@
 </header>
 <main>
 
+<div id="lost" class="tip warn hidden"><b>Control Room lost contact with its helper program.</b><br>Close this window, then click the compass icon again. If it keeps happening, see Troubleshooting in the README.</div>
+
 <section id="overview">
   <div class="card score">
     <div class="ring" id="ring">–</div>
@@ -121,8 +123,10 @@ function lookup(name) { for (const k of KNOWN) if (k.rx.test(name)) return k; re
 function badge(k) { return k ? `<span class="badge ${k.verdict}">${VERDICT[k.verdict]}</span>` : ''; }
 function explainLine(name, fallback) { const k = lookup(name); return k ? `<small class="line">${esc(k.says)}</small>` : (fallback ? `<small class="line">${esc(fallback)}</small>` : ''); }
 
+let fails = 0;
 async function live() {
-  LIVE = await (await fetch('/api/live')).json();
+  try { LIVE = await (await fetch('/api/live')).json(); fails = 0; $('lost').classList.add('hidden'); }
+  catch { if (++fails >= 3) $('lost').classList.remove('hidden'); return; }
   const used = LIVE.ramTotalMB - LIVE.ramFreeMB, pct = Math.round(100 * used / LIVE.ramTotalMB);
   $('ramPct').textContent = pct + '%'; setBar('ramBar', pct);
   $('ramTxt').textContent = `${gb(used)} GB used of ${gb(LIVE.ramTotalMB)} GB`;
@@ -172,8 +176,9 @@ function health() {
 }
 
 async function system() {
-  SYS = await (await fetch('/api/system')).json();
-  if (SYS.error) return;
+  try { SYS = await (await fetch('/api/system')).json(); }
+  catch { if (!SYS) setTimeout(system, 3000); return; }   // no answer yet: try again soon
+  if (SYS.error) { SYS = null; setTimeout(system, 3000); return; }
   if (SYS.gpu) { const [n, u, t, temp, load] = SYS.gpu.split(',').map(s => s.trim());
     $('gpuCard').classList.remove('hidden'); $('gpuPct').textContent = load + '%'; setBar('gpuBar', +load); $('gpuTxt').textContent = `${n} · ${temp}°C`; }
   $('pf').textContent = gb(SYS.pagefileMB) + ' GB';
@@ -222,6 +227,8 @@ $('tabs').onclick = (e) => { const t = e.target.dataset.t; if (!t) return;
   KNOWN = k.programs.map(p => ({ ...p, rx: new RegExp(p.re, 'i') }));
   FEAT = await (await fetch('/api/features')).json();
   if (FEAT.claude || FEAT.codex || FEAT.ollama) $('aiTab').classList.remove('hidden');
+  $('scoreNote').textContent = 'Reading your PC. This takes a few seconds…';
+  setTimeout(() => { if (!SYS) $('scoreNote').textContent = 'Still reading your PC. If this stays for a minute, close this window and click the compass icon again.'; }, 20000);
   live(); system();
   if (location.hash) showTab(location.hash.slice(1));
   setInterval(() => { live().then(health); }, 2000); setInterval(system, 30000);

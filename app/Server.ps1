@@ -111,9 +111,13 @@ function Get-Usage($days) {
 $OPEN = @{ apps = 'ms-settings:appsfeatures'; startup = 'ms-settings:startupapps'; storage = 'ms-settings:storagesense'; taskmgr = 'taskmgr' }
 $types = @{ '.html' = 'text/html; charset=utf-8'; '.json' = 'application/json; charset=utf-8' }
 
+$logFile = Join-Path $env:LOCALAPPDATA 'ControlRoom\server.log'
+function Write-Log($msg) { try { New-Item -ItemType Directory -Force (Split-Path $logFile) | Out-Null; Add-Content $logFile ('{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $msg) } catch {} }
+
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
-$listener.Start()
+try { $listener.Start(); Write-Log "server listening on port $Port" }
+catch { Write-Log "COULD NOT START on port ${Port}: $_"; exit 1 }
 
 function Send($res, $code, $body, $type = 'application/json; charset=utf-8') {
   $bytes = [Text.Encoding]::UTF8.GetBytes($(if ($body -is [string]) { $body } else { $body | ConvertTo-Json -Depth 6 -Compress }))
@@ -124,7 +128,8 @@ function Send($res, $code, $body, $type = 'application/json; charset=utf-8') {
 }
 
 while ($listener.IsListening) {
-  $ctx = $listener.GetContext(); $req = $ctx.Request; $res = $ctx.Response
+  try { $ctx = $listener.GetContext() } catch { Write-Log "GetContext failed: $_"; Start-Sleep -Milliseconds 200; continue }
+  $req = $ctx.Request; $res = $ctx.Response
   try {
     # Safety: only answer requests meant for localhost (blocks other websites from poking this server)
     if ($req.Headers['Host'] -ne "localhost:$Port") { Send $res 403 @{ error = 'forbidden' }; continue }
@@ -151,6 +156,7 @@ while ($listener.IsListening) {
       default          { Send $res 404 @{ error = 'not found' } }
     }
   } catch {
+    Write-Log "request $($req.Url.AbsolutePath) failed: $_"
     try { Send $res 500 @{ error = "$_" } } catch {}
   }
 }

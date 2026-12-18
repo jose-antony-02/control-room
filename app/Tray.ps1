@@ -4,16 +4,28 @@
   Click it to open Control Room. Close the window and the server stops, so it uses no memory.
   Nothing starts with Windows. Right-click > Quit removes the icon.
   Run with -SelfTest to check that everything works, without showing an icon.
+  Problems? Look at the log:  %LOCALAPPDATA%\ControlRoom\tray.log
 #>
 param([switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
-$here = $PSScriptRoot
-$edgeProfile = Join-Path $env:LOCALAPPDATA 'ControlRoom\edge-profile'
+$here        = $PSScriptRoot
+$dataDir     = Join-Path $env:LOCALAPPDATA 'ControlRoom'
+$edgeProfile = Join-Path $dataDir 'edge-profile'
+$logFile     = Join-Path $dataDir 'tray.log'
 $script:server = $null
-$script:win    = $null
 $script:port   = 0
+$script:openedAt = [datetime]::MinValue
+$script:useEdge  = $true
+New-Item -ItemType Directory -Force $dataDir | Out-Null
+
+function Write-Log($msg) {
+  try {
+    if ((Test-Path $logFile) -and (Get-Item $logFile).Length -gt 200KB) { Get-Content $logFile -Tail 200 | Set-Content $logFile }
+    Add-Content $logFile ('{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $msg)
+  } catch {}
+}
 
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -29,40 +41,102 @@ function Get-FreePort {
   $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $l.Start()
   $p = $l.LocalEndpoint.Port; $l.Stop(); $p
 }
-function Test-Server { try { Invoke-WebRequest "http://localhost:$($script:port)/api/live" -UseBasicParsing -TimeoutSec 2 | Out-Null; $true } catch { $false } }
-function Start-Server {
+function Test-Server {
+  if (-not $script:port) { return $false }
+  try { Invoke-WebRequest "http://localhost:$($script:port)/api/live" -UseBasicParsing -TimeoutSec 2 | Out-Null; $true } catch { $false }
+}
+function Start-Server([switch]$ReusePort) {
   if ($script:server -and -not $script:server.HasExited) { return }
-  $script:port = Get-FreePort
+  if (-not ($ReusePort -and $script:port)) { $script:port = Get-FreePort }
   $script:server = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$here\Server.ps1`"", '-Port', $script:port
+  Write-Log "server starting on port $($script:port) (process $($script:server.Id))"
   for ($i = 0; $i -lt 60 -and -not (Test-Server); $i++) { Start-Sleep -Milliseconds 250 }
+  if (Test-Server) { Write-Log 'server is answering' } else { Write-Log 'WARNING: server did not answer within 15 seconds' }
 }
 function Stop-Server {
-  if ($script:server -and -not $script:server.HasExited) { Stop-Process -Id $script:server.Id -Force }
+  if ($script:server -and -not $script:server.HasExited) { Stop-Process -Id $script:server.Id -Force; Write-Log 'server stopped' }
   $script:server = $null
+}
+# Finds our app window by its profile folder. This works even if Edge restarts itself and changes process numbers.
+function Get-RoomWindows {
+  @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($edgeProfile) })
+}
+function Open-Room {
+  try {
+    if ((Get-RoomWindows).Count -gt 0) { Write-Log 'open clicked: window is already open'; return }
+    Start-Server
+    $url = "http://localhost:$($script:port)"
+    $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    $script:openedAt = Get-Date
+    if ($edge) {
+      $script:useEdge = $true
+      New-Item -ItemType Directory -Force $edgeProfile | Out-Null
+      Start-Process $edge -ArgumentList "--app=$url", "--user-data-dir=`"$edgeProfile`"", '--no-first-run', '--no-default-browser-check'
+      Write-Log "window opened at $url"
+    } else {
+      $script:useEdge = $false     # No Edge: default browser. We can't see that window, so the server stays until Quit.
+      Start-Process $url
+      Write-Log "opened default browser at $url"
+    }
+  } catch { Write-Log "ERROR in Open-Room: $_" }
+}
+function Close-Room {
+  try {
+    foreach ($w in Get-RoomWindows) { Stop-Process -Id $w.ProcessId -Force -ErrorAction SilentlyContinue }
+    Stop-Server
+    $script:openedAt = [datetime]::MinValue
+    Write-Log 'room closed'
+  } catch { Write-Log "ERROR in Close-Room: $_" }
+}
+# Runs every few seconds while a window has been opened.
+function Invoke-Tick {
+  if ($script:openedAt -eq [datetime]::MinValue -or -not $script:useEdge) { return }
+  $serverAlive = $script:server -and -not $script:server.HasExited
+  if ((Get-RoomWindows).Count -gt 0) {
+    if (-not $serverAlive) { Write-Log 'window is open but the server is gone: restarting it'; Start-Server -ReusePort }
+  } elseif (((Get-Date) - $script:openedAt).TotalSeconds -gt 20) {
+    Write-Log 'window was closed: stopping the server'
+    Stop-Server; $script:openedAt = [datetime]::MinValue
+  }
 }
 
 if ($SelfTest) {
+  $ok = $true
+  function Check($name, $pass, $extra = '') { if (-not $pass) { $script:ok = $false }; "{0,-9} {1} {2}" -f $(if ($pass) { 'OK' } else { 'FAIL' }), $name, $extra }
   Start-Server
   $base = "http://localhost:$($script:port)"
   $live = Invoke-RestMethod "$base/api/live"
-  "live:     RAM {0} MB total, CPU {1}%" -f $live.ramTotalMB, $live.cpu
+  Check 'live' ($live.ramTotalMB -gt 0) "RAM $($live.ramTotalMB) MB, CPU $($live.cpu)%"
   $sys = Invoke-RestMethod "$base/api/system"
-  "system:   {0} programs, {1} installed apps, {2} startup items, {3} disks" -f $sys.processes.Count, $sys.apps.Count, $sys.startup.Count, $sys.disks.Count
-  $f = Invoke-RestMethod "$base/api/features"
-  "features: claude=$($f.claude) codex=$($f.codex) ollama=$($f.ollama) node=$($f.node)"
-  $k = Invoke-RestMethod "$base/known.json"
-  "known:    $($k.programs.Count) explained programs"
-  $html = Invoke-WebRequest "$base/" -UseBasicParsing
-  "page:     HTTP $($html.StatusCode), $($html.Content.Length) bytes"
-  try { Invoke-WebRequest "$base/api/live" -Headers @{ Host = 'evil.example' } -UseBasicParsing | Out-Null; "safety:   FAIL (wrong Host accepted)" } catch { "safety:   wrong Host rejected" }
-  Stop-Server; Start-Sleep -Milliseconds 500
-  "stopped:  " + (-not (Test-Server))
+  Check 'system' ($sys.processes.Count -gt 0) "$($sys.processes.Count) programs, $($sys.apps.Count) apps, $($sys.startup.Count) startup items"
+  $k = Invoke-RestMethod "$base/known.json"; Check 'known list' ($k.programs.Count -gt 0) "$($k.programs.Count) entries"
+  $html = Invoke-WebRequest "$base/" -UseBasicParsing; Check 'page' ($html.StatusCode -eq 200) "$($html.Content.Length) bytes"
+  $blocked = $false; try { Invoke-WebRequest "$base/api/live" -Headers @{ Host = 'evil.example' } -UseBasicParsing | Out-Null } catch { $blocked = $true }
+  Check 'safety' $blocked 'wrong Host is rejected'
+  Stop-Server; Start-Sleep -Milliseconds 500; Check 'stop' (-not (Test-Server)) 'server stops'
+
+  $edgeExe = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($edgeExe) {
+    $edgeProfile = Join-Path $env:TEMP 'cr-selftest-profile'
+    Open-Room
+    for ($i = 0; $i -lt 40 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
+    Check 'window' ((Get-RoomWindows).Count -gt 0) 'window is found by its profile'
+    $script:openedAt = (Get-Date).AddSeconds(-60)
+    Stop-Process -Id $script:server.Id -Force; Start-Sleep -Milliseconds 800
+    Invoke-Tick
+    Check 'self-heal' (Test-Server) 'server restarted while the window was open'
+    Close-Room; Start-Sleep -Seconds 2
+    Check 'close' ((Get-RoomWindows).Count -eq 0 -and -not (Test-Server)) 'window and server are gone'
+    Remove-Item $edgeProfile -Recurse -Force -ErrorAction SilentlyContinue
+  } else { "SKIP      window tests (Microsoft Edge not found)" }
+  if ($ok) { 'ALL GOOD' } else { 'SOME CHECKS FAILED' }
   return
 }
 
 # Only one tray icon at a time
 $mutex = New-Object Threading.Mutex($false, 'ControlRoomTray')
 if (-not $mutex.WaitOne(0)) { return }
+Write-Log '--- tray started ---'
 
 function New-StatusIcon($color) {
   $bmp = New-Object Drawing.Bitmap 32, 32
@@ -80,21 +154,6 @@ $icons = @{
   bad  = New-StatusIcon ([Drawing.Color]::FromArgb(220, 38, 38))
 }
 
-function Open-Room {
-  if ($script:win -and -not $script:win.HasExited) { return }
-  Start-Server
-  $url = "http://localhost:$($script:port)"
-  $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-  if ($edge) {
-    New-Item -ItemType Directory -Force $edgeProfile | Out-Null
-    $script:win = Start-Process $edge -PassThru -ArgumentList "--app=$url", "--user-data-dir=`"$edgeProfile`"", '--no-first-run', '--no-default-browser-check'
-  } else { Start-Process $url }   # No Edge: default browser. The server stops at Quit.
-}
-function Close-Room {
-  if ($script:win -and -not $script:win.HasExited) { Stop-Process -Id $script:win.Id -Force }
-  $script:win = $null; Stop-Server
-}
-
 $tray = New-Object Windows.Forms.NotifyIcon
 $tray.Icon = $icons.ok; $tray.Visible = $true; $tray.Text = 'Control Room'
 $menu = New-Object Windows.Forms.ContextMenuStrip
@@ -105,17 +164,20 @@ $mQuit  = $menu.Items.Add('Quit (remove this icon)')
 $tray.ContextMenuStrip = $menu
 $mOpen.add_Click({ Open-Room })
 $mClose.add_Click({ Close-Room })
-$mQuit.add_Click({ Close-Room; $tray.Visible = $false; $tray.Dispose(); [Windows.Forms.Application]::Exit() })
-$tray.add_MouseClick({ if ($_.Button -eq 'Left') { Open-Room } })
+$mQuit.add_Click({ Write-Log 'quit clicked'; Close-Room; $tray.Visible = $false; $tray.Dispose(); [Windows.Forms.Application]::Exit() })
+$tray.add_MouseClick({ try { if ($args[1].Button -eq 'Left') { Open-Room } } catch { Write-Log "ERROR in click: $_" } })
 
-# Every 4 seconds: update the icon colour and tooltip. Stop the server once the window is closed.
+# Every 4 seconds: update the icon colour and tooltip, and look after the window and server.
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 4000
 $timer.add_Tick({
-  $m = [CRNative]::Mem(); $pct = [int]$m.load
-  $tray.Icon = if ($pct -ge 85) { $icons.bad } elseif ($pct -ge 65) { $icons.warn } else { $icons.ok }
-  $tray.Text = ('Control Room: memory {0}% used ({1:N1} GB free)' -f $pct, ($m.availPhys / 1GB))
-  if ($script:win -and $script:win.HasExited) { $script:win = $null; Stop-Server }
+  try {
+    $m = [CRNative]::Mem(); $pct = [int]$m.load
+    $tray.Icon = if ($pct -ge 85) { $icons.bad } elseif ($pct -ge 65) { $icons.warn } else { $icons.ok }
+    $tray.Text = ('Control Room: memory {0}% used ({1:N1} GB free)' -f $pct, ($m.availPhys / 1GB))
+    Invoke-Tick
+  } catch { Write-Log "ERROR in timer: $_" }
 })
 $timer.Start()
 [Windows.Forms.Application]::Run()
+Write-Log '--- tray ended ---'
 $mutex.ReleaseMutex()
