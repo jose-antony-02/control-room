@@ -114,6 +114,7 @@ $types = @{ '.html' = 'text/html; charset=utf-8'; '.json' = 'application/json; c
 $logFile = Join-Path $env:LOCALAPPDATA 'ControlRoom\server.log'
 function Write-Log($msg) { try { New-Item -ItemType Directory -Force (Split-Path $logFile) | Out-Null; Add-Content $logFile ('{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $msg) } catch {} }
 
+Write-Log "helper process started (pid $PID), port $Port"
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 try { $listener.Start(); Write-Log "server listening on port $Port" }

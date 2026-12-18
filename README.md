@@ -33,7 +33,7 @@ You don't need Git, Node.js or an account.
 
 **1. Download**
 Open the [Releases page](https://github.com/jose-antony-02/control-room/releases/latest).
-Under **Assets**, click **Control-Room-v1.0.1.zip**.
+Under **Assets**, click **Control-Room-v1.0.2.zip**.
 
 **2. Unzip**
 Right-click the ZIP file. Click **Extract All…**, then **Extract**.
@@ -70,6 +70,9 @@ Download the newest ZIP from the Releases page. Replace the old folder with the 
 Nothing else was installed, so nothing else is left behind.
 
 ## Troubleshooting
+
+**The window says "Starting Control Room…" for a long time.**
+Your PC is busy, usually because memory is almost full. Wait up to 2 minutes. If it still does not open, close the window and click the icon again. Closing a few programs first helps a lot.
 
 **The window says "Reading your PC…" for more than a minute.**
 Close the window. Click the compass icon again.

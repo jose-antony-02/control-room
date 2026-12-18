@@ -18,6 +18,9 @@ $script:server = $null
 $script:port   = 0
 $script:openedAt = [datetime]::MinValue
 $script:useEdge  = $true
+$script:startDelay = 0
+$script:serverStartedAt = [datetime]::MinValue
+$script:slowLogged = $false
 New-Item -ItemType Directory -Force $dataDir | Out-Null
 
 function Write-Log($msg) {
@@ -41,17 +44,25 @@ function Get-FreePort {
   $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $l.Start()
   $p = $l.LocalEndpoint.Port; $l.Stop(); $p
 }
+# Quick check: is something accepting connections on our port? (Never waits more than 0.4 s.)
 function Test-Server {
   if (-not $script:port) { return $false }
-  try { Invoke-WebRequest "http://localhost:$($script:port)/api/live" -UseBasicParsing -TimeoutSec 2 | Out-Null; $true } catch { $false }
+  $c = New-Object Net.Sockets.TcpClient
+  try { $a = $c.BeginConnect('127.0.0.1', [int]$script:port, $null, $null); $ok = $a.AsyncWaitHandle.WaitOne(400) -and $c.Connected; $ok } catch { $false } finally { $c.Close() }
 }
-function Start-Server([switch]$ReusePort) {
+# Starts the helper program. It does NOT wait: the window shows a "Starting" page until the helper is ready.
+function Start-Server([switch]$ReusePort, [switch]$Wait) {
   if ($script:server -and -not $script:server.HasExited) { return }
   if (-not ($ReusePort -and $script:port)) { $script:port = Get-FreePort }
-  $script:server = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$here\Server.ps1`"", '-Port', $script:port
+  $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$here\Server.ps1`"", '-Port', $script:port)
+  if ($script:startDelay -gt 0) { $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "Start-Sleep $($script:startDelay); & `"$here\Server.ps1`" -Port $($script:port)") }   # test hook
+  $script:server = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList $args2
+  $script:serverStartedAt = Get-Date
   Write-Log "server starting on port $($script:port) (process $($script:server.Id))"
-  for ($i = 0; $i -lt 60 -and -not (Test-Server); $i++) { Start-Sleep -Milliseconds 250 }
-  if (Test-Server) { Write-Log 'server is answering' } else { Write-Log 'WARNING: server did not answer within 15 seconds' }
+  if ($Wait) {
+    for ($i = 0; $i -lt 240 -and -not (Test-Server); $i++) { Start-Sleep -Milliseconds 250 }
+    if (Test-Server) { Write-Log 'server is answering' } else { Write-Log 'WARNING: server did not answer within 60 seconds' }
+  }
 }
 function Stop-Server {
   if ($script:server -and -not $script:server.HasExited) { Stop-Process -Id $script:server.Id -Force; Write-Log 'server stopped' }
@@ -72,18 +83,18 @@ function Open-Room {
       Start-Sleep -Milliseconds 1000
     }
     Start-Server
-    $url = "http://localhost:$($script:port)"
+    $url = 'file:///' + ((Join-Path $here 'ui\loading.html') -replace '\\', '/') + "?port=$($script:port)"
     $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
     $script:openedAt = Get-Date
     if ($edge) {
       $script:useEdge = $true
       New-Item -ItemType Directory -Force $edgeProfile | Out-Null
       Start-Process $edge -ArgumentList "--app=$url", "--user-data-dir=`"$edgeProfile`"", '--no-first-run', '--no-default-browser-check'
-      Write-Log "window opened at $url"
+      Write-Log "window opened (starting page, helper on port $($script:port))"
     } else {
       $script:useEdge = $false     # No Edge: default browser. We can't see that window, so the server stays until Quit.
       Start-Process $url
-      Write-Log "opened default browser at $url"
+      Write-Log "opened default browser (starting page, helper on port $($script:port))"
     }
   } catch { Write-Log "ERROR in Open-Room: $_" }
 }
@@ -101,6 +112,7 @@ function Invoke-Tick {
   $serverAlive = $script:server -and -not $script:server.HasExited
   if ((Get-RoomWindows).Count -gt 0) {
     if (-not $serverAlive) { Write-Log 'window is open but the server is gone: restarting it'; Start-Server -ReusePort }
+    elseif (-not $script:slowLogged -and -not (Test-Server) -and ((Get-Date) - $script:serverStartedAt).TotalSeconds -gt 60) { $script:slowLogged = $true; Write-Log 'WARNING: helper is running but not answering after 60 s (PC is very busy?)' }
   } elseif (((Get-Date) - $script:openedAt).TotalSeconds -gt 60) {
     Write-Log 'window was closed: stopping the server'
     Stop-Server; $script:openedAt = [datetime]::MinValue
@@ -110,7 +122,7 @@ function Invoke-Tick {
 if ($SelfTest) {
   $ok = $true
   function Check($name, $pass, $extra = '') { if (-not $pass) { $script:ok = $false }; "{0,-9} {1} {2}" -f $(if ($pass) { 'OK' } else { 'FAIL' }), $name, $extra }
-  Start-Server
+  Start-Server -Wait
   $base = "http://localhost:$($script:port)"
   $live = Invoke-RestMethod "$base/api/live"
   Check 'live' ($live.ramTotalMB -gt 0) "RAM $($live.ramTotalMB) MB, CPU $($live.cpu)%"
@@ -141,7 +153,18 @@ if ($SelfTest) {
     $before = (Get-RoomWindows | Select-Object -First 1).ProcessId
     Open-Room
     for ($i = 0; $i -lt 120 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 80 -and -not (Test-Server); $i++) { Start-Sleep -Milliseconds 250 }
     Check 'stale window' ((Test-Server) -and (Get-RoomWindows).Count -gt 0 -and ((Get-RoomWindows | Select-Object -First 1).ProcessId -ne $before)) 'old window replaced, new server answering'
+    # Slow start (busy PC): the helper takes 10 s. Open-Room must return at once and the window must still appear.
+    Close-Room; Start-Sleep -Seconds 2
+    $script:startDelay = 10
+    $sw = [Diagnostics.Stopwatch]::StartNew(); Open-Room; $took = $sw.Elapsed.TotalSeconds
+    Check 'no freeze' ($took -lt 5) ('Open-Room returned in {0:N1} s while the helper was still starting' -f $took)
+    for ($i = 0; $i -lt 120 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
+    Check 'slow start' ((Get-RoomWindows).Count -gt 0 -and -not (Test-Server)) 'window is open before the helper is ready'
+    for ($i = 0; $i -lt 160 -and -not (Test-Server); $i++) { Start-Sleep -Milliseconds 250 }
+    Check 'slow ready' (Test-Server) 'helper became ready later'
+    $script:startDelay = 0
     Close-Room; Start-Sleep -Seconds 2
     Check 'close' ((Get-RoomWindows).Count -eq 0 -and -not (Test-Server)) 'window and server are gone'
     Remove-Item $edgeProfile -Recurse -Force -ErrorAction SilentlyContinue

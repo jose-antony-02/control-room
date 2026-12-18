@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Control Room</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; font-family: Segoe UI, system-ui, sans-serif; background: #f6f8fc; color: #14213d; }
+  @media (prefers-color-scheme: dark) { body { background: #0e1626; color: #e6ecf8; } }
+  .box { text-align: center; max-width: 420px; padding: 24px; }
+  img { width: 96px; height: 96px; animation: spin 6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { img { animation: none; } }
+  h1 { font-size: 22px; margin: 18px 0 6px; font-weight: 600; }
+  p { margin: 6px 0; line-height: 1.5; color: #51607a; }
+  @media (prefers-color-scheme: dark) { p { color: #a7b4cc; } }
+  .warn { color: #b45309; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="box">
+  <img src="logo.svg" alt="">
+  <h1>Starting Control Room…</h1>
+  <p id="msg">This takes a few seconds.</p>
+  <p id="sec"></p>
+</div>
+<script>
+  const port = new URLSearchParams(location.search).get('port');
+  const t0 = Date.now();
+  const msg = document.getElementById('msg'), sec = document.getElementById('sec');
+  async function ready() {
+    try { await fetch('http://localhost:' + port + '/api/live', { mode: 'no-cors', cache: 'no-store' }); return true; }
+    catch { return false; }
+  }
+  async function loop() {
+    if (!port) { msg.textContent = 'Something is wrong with the start link. Close this window and click the tray icon again.'; return; }
+    if (await ready()) { location.replace('http://localhost:' + port + '/'); return; }
+    const s = Math.round((Date.now() - t0) / 1000);
+    sec.textContent = s >= 5 ? s + ' seconds' : '';
+    if (s >= 150) { msg.className = 'warn'; msg.textContent = 'It could not start. Close this window and click the tray icon again. If it keeps happening, see Troubleshooting in the README.'; }
+    else if (s >= 40) { msg.className = 'warn'; msg.textContent = 'Taking longer than usual. Your PC is busy (memory is nearly full). Please wait…'; }
+    setTimeout(loop, 600);
+  }
+  loop();
+</script>
+</body>
+</html>
