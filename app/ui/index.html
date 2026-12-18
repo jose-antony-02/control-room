@@ -114,6 +114,8 @@ function setBar(id, pct) { const b = $(id); b.className = 'bar ' + level(pct); b
 function openWin(what) { fetch('/api/open?what=' + what, { method: 'POST' }); }
 
 let KNOWN = [], SYS = null, LIVE = null, FEAT = {};
+const DEMO = location.search.includes('demo');
+function showTab(t) { const b = document.querySelector(`nav button[data-t="${t}"]`); if (b && !b.classList.contains('hidden')) b.click(); }
 const VERDICT = { keep: 'Needed', choice: 'Your choice', check: 'Check first' };
 function lookup(name) { for (const k of KNOWN) if (k.rx.test(name)) return k; return null; }
 function badge(k) { return k ? `<span class="badge ${k.verdict}">${VERDICT[k.verdict]}</span>` : ''; }
@@ -125,7 +127,8 @@ async function live() {
   $('ramPct').textContent = pct + '%'; setBar('ramBar', pct);
   $('ramTxt').textContent = `${gb(used)} GB used of ${gb(LIVE.ramTotalMB)} GB`;
   $('cpuPct').textContent = LIVE.cpu + '%'; setBar('cpuBar', LIVE.cpu); $('cpuTxt').textContent = `${LIVE.threads} threads`;
-  $('sub').textContent = `${LIVE.host}${SYS ? ' · ' + SYS.model + ' · on for ' + SYS.uptimeH + ' h' : ''}`;
+  // Add ?demo to the address to hide the PC name and model (handy for screenshots you want to share).
+  $('sub').textContent = DEMO ? 'My laptop · Windows 11' : `${LIVE.host}${SYS ? ' · ' + SYS.model + ' · on for ' + SYS.uptimeH + ' h' : ''}`;
 }
 
 function table(rows, max) {
@@ -220,6 +223,7 @@ $('tabs').onclick = (e) => { const t = e.target.dataset.t; if (!t) return;
   FEAT = await (await fetch('/api/features')).json();
   if (FEAT.claude || FEAT.codex || FEAT.ollama) $('aiTab').classList.remove('hidden');
   live(); system();
+  if (location.hash) showTab(location.hash.slice(1));
   setInterval(() => { live().then(health); }, 2000); setInterval(system, 30000);
 })();
 </script>

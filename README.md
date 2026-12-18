@@ -5,6 +5,10 @@
 Is your PC slow? Control Room shows you why, and what to do about it.
 No technical knowledge needed. Nothing to install.
 
+![Overview tab: a health score and the top things to fix](docs/screenshot-overview.png)
+
+![Running now tab: every program, what it is, and whether it is safe to turn off](docs/screenshot-running.png)
+
 ## What you get
 
 | Tab | What it tells you |
@@ -21,11 +25,21 @@ Next to each program you will see a small label:
 - 🟡 **Your choice**: Safe to turn off if you don't use it.
 - 🔴 **Check first**: Search for it before you decide.
 
-## Start in 1 minute
+## Install (3 minutes)
 
-1. Click the green **Code** button, then **Download ZIP**.
-2. Unzip it. Double-click **Start Control Room.cmd**.
-3. A small compass icon appears next to your clock. Click it.
+You don't need Git, Node.js or an account.
+
+**1. Download**
+Open the [Releases page](https://github.com/jose-antony-02/control-room/releases/latest).
+Under **Assets**, click **Control-Room-v0.1.0.zip**.
+
+**2. Unzip**
+Right-click the ZIP file. Click **Extract All…**, then **Extract**.
+Pick a short place, like your Desktop or `C:\Control Room`.
+
+**3. Start**
+Open the folder. Double-click **Start Control Room.cmd**.
+A small compass icon appears next to your clock. Click it.
 
 That's it. Close the window and Control Room stops using memory.
 
@@ -33,7 +47,25 @@ That's it. Close the window and Control Room stops using memory.
 > Click **More info**, then **Run anyway**.
 > Windows does that for any new program. You can read every line of our code to check it.
 
-The icon is green, amber or red. It shows how full your memory is. The icon may hide under the **^** arrow by the clock. Drag it out to keep it visible.
+The icon is green, amber or red. It shows how full your memory is.
+It may hide under the **^** arrow by the clock. Drag it out to keep it visible.
+
+**Optional: add a shortcut.**
+Double-click **Add Shortcut.cmd**.
+You get a shortcut on your Desktop and in the Start menu. Nothing starts with Windows.
+
+## Update
+
+Download the newest ZIP from the Releases page. Replace the old folder with the new one.
+
+## Remove it
+
+1. Right-click the compass icon, then **Quit**.
+2. Delete the Control Room folder.
+3. Delete the shortcuts, if you made them.
+4. Optional: delete the folder `%LOCALAPPDATA%\ControlRoom` (a small window profile).
+
+Nothing else was installed, so nothing else is left behind.
 
 ## Is it safe?
 
