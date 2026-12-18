@@ -120,7 +120,7 @@ try { $listener.Start(); Write-Log "server listening on port $Port" }
 catch { Write-Log "COULD NOT START on port ${Port}: $_"; exit 1 }
 
 function Send($res, $code, $body, $type = 'application/json; charset=utf-8') {
-  $bytes = [Text.Encoding]::UTF8.GetBytes($(if ($body -is [string]) { $body } else { $body | ConvertTo-Json -Depth 6 -Compress }))
+  $bytes = if ($body -is [byte[]]) { $body } else { [Text.Encoding]::UTF8.GetBytes($(if ($body -is [string]) { $body } else { $body | ConvertTo-Json -Depth 6 -Compress })) }
   $res.StatusCode = $code; $res.ContentType = $type
   $res.Headers.Add('Cache-Control', 'no-store')
   $res.OutputStream.Write($bytes, 0, $bytes.Length)
@@ -136,6 +136,8 @@ while ($listener.IsListening) {
     $path = $req.Url.AbsolutePath
     switch ($path) {
       '/'              { Send $res 200 (Get-Content (Join-Path $root 'ui\index.html') -Raw -Encoding UTF8) $types['.html'] }
+      '/logo.svg'      { Send $res 200 (Get-Content (Join-Path $root 'ui\logo.svg') -Raw -Encoding UTF8) 'image/svg+xml' }
+      '/logo.png'      { Send $res 200 ([IO.File]::ReadAllBytes((Join-Path $root 'ui\logo.png'))) 'image/png' }
       '/known.json'    { Send $res 200 (Get-Content (Join-Path $root 'data\known-programs.json') -Raw -Encoding UTF8) $types['.json'] }
       '/api/live'      { Send $res 200 (Get-Live) }
       '/api/system'    { Send $res 200 (Cached 'sys' 20 { Get-System }) }

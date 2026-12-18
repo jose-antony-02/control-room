@@ -118,6 +118,8 @@ if ($SelfTest) {
   Check 'system' ($sys.processes.Count -gt 0) "$($sys.processes.Count) programs, $($sys.apps.Count) apps, $($sys.startup.Count) startup items"
   $k = Invoke-RestMethod "$base/known.json"; Check 'known list' ($k.programs.Count -gt 0) "$($k.programs.Count) entries"
   $html = Invoke-WebRequest "$base/" -UseBasicParsing; Check 'page' ($html.StatusCode -eq 200) "$($html.Content.Length) bytes"
+  $svg = Invoke-WebRequest "$base/logo.svg" -UseBasicParsing; $png = Invoke-WebRequest "$base/logo.png" -UseBasicParsing
+  Check 'logo' ($svg.Headers['Content-Type'] -like 'image/svg*' -and $png.Content.Length -gt 1000 -and $png.Content[1] -eq 80) 'svg and png are served'
   $blocked = $false; try { Invoke-WebRequest "$base/api/live" -Headers @{ Host = 'evil.example' } -UseBasicParsing | Out-Null } catch { $blocked = $true }
   Check 'safety' $blocked 'wrong Host is rejected'
   Stop-Server; Start-Sleep -Milliseconds 500; Check 'stop' (-not (Test-Server)) 'server stops'
@@ -153,12 +155,14 @@ $mutex = New-Object Threading.Mutex($false, 'ControlRoomTray')
 if (-not $mutex.WaitOne(0)) { return }
 Write-Log '--- tray started ---'
 
+$logoImg = [Drawing.Image]::FromFile((Join-Path $here 'ui\logo.png'))
 function New-StatusIcon($color) {
   $bmp = New-Object Drawing.Bitmap 32, 32
-  $g = [Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'
-  $g.FillEllipse((New-Object Drawing.SolidBrush $color), 1, 1, 30, 30)
-  $g.DrawLine((New-Object Drawing.Pen ([Drawing.Color]::White), 3), 16, 16, 24, 6)
-  $g.DrawLine((New-Object Drawing.Pen ([Drawing.Color]::FromArgb(200, 255, 255, 255)), 3), 16, 16, 8, 26)
+  $g = [Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'
+  $g.DrawImage($logoImg, 0, 0, 32, 32)
+  # status dot (green / amber / red) in the corner
+  $g.FillEllipse([Drawing.Brushes]::White, 17, 17, 15, 15)
+  $g.FillEllipse((New-Object Drawing.SolidBrush $color), 19, 19, 11, 11)
   $g.Dispose()
   $h = $bmp.GetHicon(); $icon = [Drawing.Icon]::FromHandle($h).Clone()
   [void][CRNative]::DestroyIcon($h); $bmp.Dispose(); $icon

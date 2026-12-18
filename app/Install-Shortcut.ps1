@@ -8,7 +8,7 @@ foreach ($dir in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFold
   $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`""
   $lnk.WorkingDirectory = $PSScriptRoot
   $lnk.Description = 'Control Room: see what your PC is doing'
-  $lnk.IconLocation = "$env:SystemRoot\System32\shell32.dll,22"
+  $lnk.IconLocation = (Join-Path $PSScriptRoot 'ui\logo.ico')
   $lnk.Save()
   "Created: $dir\Control Room.lnk"
 }
