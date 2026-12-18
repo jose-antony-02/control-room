@@ -33,7 +33,7 @@ You don't need Git, Node.js or an account.
 
 **1. Download**
 Open the [Releases page](https://github.com/jose-antony-02/control-room/releases/latest).
-Under **Assets**, click **Control-Room-v1.0.0.zip**.
+Under **Assets**, click **Control-Room-v1.0.1.zip**.
 
 **2. Unzip**
 Right-click the ZIP file. Click **Extract All…**, then **Extract**.
