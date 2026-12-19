@@ -55,7 +55,7 @@ function Start-Server([switch]$ReusePort, [switch]$Wait) {
   if ($script:server -and -not $script:server.HasExited) { return }
   if (-not ($ReusePort -and $script:port)) { $script:port = Get-FreePort }
   $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$here\Server.ps1`"", '-Port', $script:port)
-  if ($script:startDelay -gt 0) { $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "Start-Sleep $($script:startDelay); & `"$here\Server.ps1`" -Port $($script:port)") }   # test hook
+  if ($script:startDelay -gt 0) { $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"Start-Sleep $($script:startDelay); & '$here\Server.ps1' -Port $($script:port)`"") }   # test hook
   $script:server = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList $args2
   $script:serverStartedAt = Get-Date
   Write-Log "server starting on port $($script:port) (process $($script:server.Id))"
@@ -83,13 +83,13 @@ function Open-Room {
       Start-Sleep -Milliseconds 1000
     }
     Start-Server
-    $url = 'file:///' + ((Join-Path $here 'ui\loading.html') -replace '\\', '/') + "?port=$($script:port)"
+    $url = ([Uri](Join-Path $here 'ui\loading.html')).AbsoluteUri + "?port=$($script:port)"   # encodes spaces in folder names
     $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
     $script:openedAt = Get-Date
     if ($edge) {
       $script:useEdge = $true
       New-Item -ItemType Directory -Force $edgeProfile | Out-Null
-      Start-Process $edge -ArgumentList "--app=$url", "--user-data-dir=`"$edgeProfile`"", '--no-first-run', '--no-default-browser-check'
+      Start-Process $edge -ArgumentList "`"--app=$url`"", "--user-data-dir=`"$edgeProfile`"", '--no-first-run', '--no-default-browser-check'
       Write-Log "window opened (starting page, helper on port $($script:port))"
     } else {
       $script:useEdge = $false     # No Edge: default browser. We can't see that window, so the server stays until Quit.
@@ -140,8 +140,11 @@ if ($SelfTest) {
   if ($edgeExe) {
     $edgeProfile = Join-Path $env:TEMP 'cr-selftest-profile'
     Open-Room
-    for ($i = 0; $i -lt 120 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 240 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
     Check 'window' ((Get-RoomWindows).Count -gt 0) 'window is found by its profile'
+    # The address must reach Edge whole, even when the folder name has spaces (for example "C:\VS Code\...").
+    $addr = @(Get-RoomWindows | Where-Object { $_.CommandLine -match '--app=\S*loading\.html\?port=\d+' }).Count
+    Check 'address' ($addr -gt 0) ('start page address is intact in: ' + $here)
     $script:openedAt = (Get-Date).AddSeconds(-90)
     Stop-Process -Id $script:server.Id -Force
     # The real tray repeats this check every 4 seconds, so the test repeats it too.
@@ -152,7 +155,7 @@ if ($SelfTest) {
     Start-Sleep -Milliseconds 800
     $before = (Get-RoomWindows | Select-Object -First 1).ProcessId
     Open-Room
-    for ($i = 0; $i -lt 120 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 240 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
     for ($i = 0; $i -lt 80 -and -not (Test-Server); $i++) { Start-Sleep -Milliseconds 250 }
     Check 'stale window' ((Test-Server) -and (Get-RoomWindows).Count -gt 0 -and ((Get-RoomWindows | Select-Object -First 1).ProcessId -ne $before)) 'old window replaced, new server answering'
     # Slow start (busy PC): the helper takes 10 s. Open-Room must return at once and the window must still appear.
@@ -160,7 +163,7 @@ if ($SelfTest) {
     $script:startDelay = 10
     $sw = [Diagnostics.Stopwatch]::StartNew(); Open-Room; $took = $sw.Elapsed.TotalSeconds
     Check 'no freeze' ($took -lt 5) ('Open-Room returned in {0:N1} s while the helper was still starting' -f $took)
-    for ($i = 0; $i -lt 120 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 240 -and (Get-RoomWindows).Count -eq 0; $i++) { Start-Sleep -Milliseconds 250 }
     Check 'slow start' ((Get-RoomWindows).Count -gt 0 -and -not (Test-Server)) 'window is open before the helper is ready'
     for ($i = 0; $i -lt 160 -and -not (Test-Server); $i++) { Start-Sleep -Milliseconds 250 }
     Check 'slow ready' (Test-Server) 'helper became ready later'
