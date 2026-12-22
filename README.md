@@ -2,6 +2,8 @@
 
 # Control Room
 
+[![CI](https://github.com/jose-antony-02/control-room/actions/workflows/ci.yml/badge.svg)](https://github.com/jose-antony-02/control-room/actions/workflows/ci.yml)
+
 **See what your Windows PC is doing, in plain words.**
 
 Is your PC slow? Control Room shows you why, and what to do about it.
